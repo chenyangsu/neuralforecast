@@ -152,6 +152,52 @@ def test_NBMM_mean_has_no_floor(weighted):
     assert loss.get_distribution(distr_args).mean.flatten()[0].item() < 1e-6
 
 
+@pytest.mark.parametrize("scale", [1.0, 4.0])
+@pytest.mark.parametrize("loc", [100.0, 0.0, -5.0])
+def test_NegativeBinomial_mean_and_total_count_anchored_on_loc_and_scale(loc, scale):
+    raw_mu, raw_alpha = 3.0, 0.5
+    loss = DistributionLoss(distribution="NegativeBinomial")
+    out = torch.tensor([raw_mu, raw_alpha]).repeat(1, 3, 1).requires_grad_()
+    distr_args = loss.scale_decouple(
+        loss.domain_map(out),
+        loc=torch.full((1, 3, 1), loc),
+        scale=torch.full((1, 3, 1), scale),
+    )
+    distr = loss.get_distribution(distr_args)
+
+    softplus = torch.nn.functional.softplus
+    expected_mean = softplus(torch.tensor(raw_mu * scale + loc)).item() + 1e-8
+    expected_total_count = (
+        (softplus(torch.tensor(raw_alpha)) + 1e-8) / (scale + 1.0)
+    ) ** -1
+    assert distr.mean.flatten()[0].item() == pytest.approx(expected_mean, rel=1e-4)
+    assert distr_args[0].flatten()[0].item() == pytest.approx(
+        expected_total_count.item(), rel=1e-5
+    )
+
+    y = torch.full((1, 3, 1), 50.0)
+    (grad,) = torch.autograd.grad(loss(y=y, distr_args=distr_args), out)
+    assert grad[0, 0, 0].item() != 0.0
+
+
+def test_NegativeBinomial_mean_can_go_below_loc():
+    loss = DistributionLoss(distribution="NegativeBinomial")
+    loc = torch.full((1, 3, 1), 100.0)
+    scale = torch.full((1, 3, 1), 10.0)
+
+    out_mid = torch.tensor([-5.0, 0.0]).repeat(1, 3, 1)
+    distr_mid = loss.get_distribution(
+        loss.scale_decouple(loss.domain_map(out_mid), loc=loc, scale=scale)
+    )
+    assert distr_mid.mean.flatten()[0].item() == pytest.approx(50.0, rel=1e-4)
+
+    out_low = torch.tensor([-15.0, 0.0]).repeat(1, 3, 1)
+    distr_low = loss.get_distribution(
+        loss.scale_decouple(loss.domain_map(out_low), loc=loc, scale=scale)
+    )
+    assert distr_low.mean.flatten()[0].item() < 1e-4
+
+
 # Unit tests to check the mixture losses sample from the mixture
 def _mixture_distr_args(loss_cls, weighted, B=4, h=6, seed=0):
     torch.manual_seed(seed)

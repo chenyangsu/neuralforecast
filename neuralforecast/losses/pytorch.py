@@ -1019,11 +1019,11 @@ def nbinomial_scale_decouple(output, loc=None, scale=None):
     Also adds Negative Binomial domain protection to the distribution parameters.
     """
     mu, alpha = output
-    mu = F.softplus(mu) + 1e-8
     alpha = F.softplus(alpha) + 1e-8  # alpha = 1/total_counts
     if (loc is not None) and (scale is not None):
         mu = mu * scale + loc
-        alpha /= scale + 1.0
+        alpha = alpha / (scale + 1.0)
+    mu = F.softplus(mu) + 1e-8
 
     # mu = total_count * (probs/(1-probs))
     # => probs = mu / (total_count + mu)
